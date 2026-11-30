@@ -1,0 +1,36 @@
+# ─── drop-probe — does an early look at a dragged file's URL cost a sandboxed app the drop? ─────
+#
+# WHY IT EXISTS. A sandboxed Mac app gets a file dragged onto it only through the drop itself:
+# the system extends the app's sandbox to that file when the drop happens. Reading the dragged
+# file's URL BEFORE the drop (to decide whether to light up a drop zone) is reported to stop that
+# on macOS 14 (Wade Tregaskis, "Mac app sandboxing interferes with drag & drop", FB13520048): the
+# drop arrives and open(2) fails with EPERM. The developer's own Mac runs a later macOS, where the
+# same code reads the file. This runs the same tiny sandboxed AppKit window (.github/drop-probe) on
+# several macOS versions, once looking only at the pasteboard's types before the drop (nopeek) and
+# once reading the URLs as the drag enters (peek), and prints what open(2) said at the drop.
+#
+# GENERIC: no project's code, no project's data, no secrets, no checkout of anything private.
+# Nothing here talks to Apple. Delete the run when done (keeps the run list short).
+
+name: drop-probe
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-14, macos-15, macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Drop a file on a sandboxed window, with and without an early look at its URL
+        run: bash .github/drop-probe/run.sh
