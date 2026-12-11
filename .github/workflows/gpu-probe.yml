@@ -1,0 +1,44 @@
+name: gpu-probe
+# What graphics hardware a hosted macOS runner has: the display adapter the system reports, the Metal devices on the
+# host, and the Metal device a process inside an iPhone simulator gets. No project code. Delete the run afterwards.
+on: workflow_dispatch
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: host
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize hw.model
+          system_profiler SPDisplaysDataType || true
+      - name: metal on the host
+        run: |
+          cat > m.swift <<'EOF'
+          import Metal
+          let all = MTLCopyAllDevices()
+          print("PROBE metal devices on the host: \(all.count)")
+          for d in all { print("PROBE   \(d.name) lowPower=\(d.isLowPower) unified=\(d.hasUnifiedMemory) maxBuffer=\(d.maxBufferLength >> 20) MB") }
+          print("PROBE default on the host: \(MTLCreateSystemDefaultDevice()?.name ?? "none")")
+          EOF
+          swiftc -O m.swift -o m && ./m
+      - name: metal inside an iPhone simulator
+        run: |
+          xcodebuild -version
+          U=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for rt,ds in sorted(d.items(), reverse=True) if "iOS" in rt for x in ds if x["name"].startswith("iPhone")))')
+          xcrun simctl list devices | grep "$U" | head -1
+          t0=$SECONDS
+          xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b | tail -1
+          echo "PROBE simulator booted in $((SECONDS - t0)) s"
+          cat > s.swift <<'EOF'
+          import Metal
+          print("PROBE default inside the simulator: \(MTLCreateSystemDefaultDevice()?.name ?? "none")")
+          EOF
+          xcrun -sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios17.0-simulator" s.swift -o s
+          xcrun simctl spawn "$U" "$PWD/s" || echo "PROBE the simulator process could not run"
+          xcrun simctl shutdown "$U" || true
